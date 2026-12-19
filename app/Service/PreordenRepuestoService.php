@@ -33,14 +33,14 @@ class PreordenRepuestoService
     public function store(array $datos)
     {
         return DB::transaction(function () use ($datos) {
-
             $repuesto = $this->preordenRepuestoRepository
                 ->buscarRepuesto((int) $datos['id_repuesto']);
 
-            $datos['precio_unitario'] = $repuesto->precio;
+            $precioUnitario = (float) $repuesto->precio;
 
+            $datos['precio_unitario'] = $precioUnitario;
             $datos['subtotal'] = round(
-                $datos['cantidad'] * $datos['precio_unitario'],
+                (int) $datos['cantidad'] * $precioUnitario,
                 2
             );
 
@@ -63,35 +63,40 @@ class PreordenRepuestoService
     public function update(int $id, array $datos)
     {
         return DB::transaction(function () use ($id, $datos) {
-
             $preordenRepuesto = $this->preordenRepuestoRepository
                 ->edit($id);
 
-            $idPreorden = (int) $preordenRepuesto->id_preorden;
+            $idPreordenAnterior = (int) $preordenRepuesto->id_preorden;
 
-            $repuesto = $this->preordenRepuestoRepository
-                ->buscarRepuesto((int) $datos['id_repuesto']);
+            // Se conserva el precio histórico de la línea.
+            $precioHistorico = (float) $preordenRepuesto->precio_unitario;
 
-            $datos['precio_unitario'] = $repuesto->precio;
-
+            $datos['precio_unitario'] = $precioHistorico;
             $datos['subtotal'] = round(
-                $datos['cantidad'] * $datos['precio_unitario'],
+                (int) $datos['cantidad'] * $precioHistorico,
                 2
             );
 
-            $preordenRepuesto = $this->preordenRepuestoRepository
+            $idPreordenNueva = (int) $datos['id_preorden'];
+
+            $resultado = $this->preordenRepuestoRepository
                 ->update($id, $datos);
 
-            $this->actualizarTotalPreorden($idPreorden);
+            // Se actualiza el total de la preorden anterior.
+            $this->actualizarTotalPreorden($idPreordenAnterior);
 
-            return $preordenRepuesto;
+            // Si la línea cambió de preorden, también se actualiza la nueva.
+            if ($idPreordenNueva !== $idPreordenAnterior) {
+                $this->actualizarTotalPreorden($idPreordenNueva);
+            }
+
+            return $resultado;
         });
     }
 
     public function destroy(int $id)
     {
         return DB::transaction(function () use ($id) {
-
             $preordenRepuesto = $this->preordenRepuestoRepository
                 ->edit($id);
 
@@ -106,7 +111,7 @@ class PreordenRepuestoService
         });
     }
 
-    private function actualizarTotalPreorden(int $idPreorden)
+    private function actualizarTotalPreorden(int $idPreorden): void
     {
         $preorden = $this->preordenRepuestoRepository
             ->obtenerPreorden($idPreorden);
